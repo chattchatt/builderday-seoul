@@ -14,7 +14,7 @@ const SKY = { x: W / 2, y: -6 }; // where a secret Santa's reindeer comes from
 type Zone = { x: number; y: number; w: number; h: number; label: string; fill: string };
 const ZONES: Zone[] = [
   { x: 14, y: 1, w: 32, h: 1.6, label: "", fill: "#3ecf8e" }, // big screen
-  { x: 10, y: 3.5, w: 40, h: 9, label: "무대", fill: "#2a2f3a" },
+  { x: 10, y: 3.5, w: 40, h: 9, label: "Stage", fill: "#2a2f3a" },
   { x: 8, y: 22, w: 12, h: 5, label: "", fill: "#3a3f4b" },
   { x: 24, y: 22, w: 12, h: 5, label: "", fill: "#3a3f4b" },
   { x: 40, y: 22, w: 12, h: 5, label: "", fill: "#3a3f4b" },
@@ -24,18 +24,18 @@ const ZONES: Zone[] = [
   { x: 8, y: 50, w: 12, h: 5, label: "", fill: "#3a3f4b" },
   { x: 24, y: 50, w: 12, h: 5, label: "", fill: "#3a3f4b" },
   { x: 40, y: 50, w: 12, h: 5, label: "", fill: "#3a3f4b" },
-  { x: 3, y: 68, w: 16, h: 6, label: "간식", fill: "#5a4632" },
-  { x: 40, y: 66, w: 17, h: 10, label: "라운지", fill: "#343a46" },
-  { x: 24, y: 80, w: 12, h: 4, label: "입구", fill: "#23262d" },
+  { x: 3, y: 68, w: 16, h: 6, label: "Snacks", fill: "#5a4632" },
+  { x: 40, y: 66, w: 17, h: 10, label: "Lounge", fill: "#343a46" },
+  { x: 24, y: 80, w: 12, h: 4, label: "Entrance", fill: "#23262d" },
 ];
 
 const GIFTS = [
-  { e: "🎁", name: "깜짝 선물", msg: "메리 크리스마스!" },
-  { e: "☕", name: "따뜻한 커피", msg: "커피 한 잔 하고 힘내요" },
-  { e: "🍪", name: "진저 쿠키", msg: "당 충전하고 가요" },
-  { e: "🧦", name: "산타 양말", msg: "발은 따뜻하게, 코드는 뜨겁게" },
-  { e: "⭐", name: "오늘의 MVP", msg: "오늘 이 방의 MVP는 당신" },
-  { e: "🔥", name: "배포 부적", msg: "배포 한 번에 성공하길" },
+  { e: "🎁", name: "Surprise gift", msg: "Merry Christmas!" },
+  { e: "☕", name: "Hot coffee", msg: "Coffee's on me. Keep building!" },
+  { e: "🍪", name: "Gingerbread", msg: "Sugar boost incoming" },
+  { e: "🧦", name: "Santa socks", msg: "Warm feet, hot code" },
+  { e: "⭐", name: "Room MVP", msg: "You're the MVP of this room" },
+  { e: "🔥", name: "Deploy charm", msg: "May your deploy pass first try" },
 ];
 
 // ---------- types ----------
@@ -43,7 +43,7 @@ type Seat = { x: number; y: number } | null;
 type Person = { id: string; name: string; color: string; seat: Seat };
 type GiftMsg = {
   id: string;
-  from: string; // sender id, used only for "답례하기"
+  from: string; // sender id, used only for "Send one back"
   fromName: string | null; // null = secret Santa
   to: string;
   toName: string;
@@ -125,7 +125,7 @@ export default function RoomDrop() {
   const [flights, setFlights] = useState<GiftMsg[]>([]);
   const [rows, setRows] = useState<GiftRow[]>([]);
   const [toast, setToast] = useState<string | null>(null);
-  const [status, setStatus] = useState("연결 중…");
+  const [status, setStatus] = useState("Connecting…");
 
   const chRef = useRef<RealtimeChannel | null>(null);
   const meRef = useRef(me);
@@ -146,7 +146,7 @@ export default function RoomDrop() {
   const join = (online: boolean) => {
     const id = localStorage.getItem("rd-id") ?? crypto.randomUUID();
     localStorage.setItem("rd-id", id);
-    const name = nameInput.trim().slice(0, 10) || `산타${Math.floor(Math.random() * 900 + 100)}`;
+    const name = nameInput.trim().slice(0, 10) || `Santa${Math.floor(Math.random() * 900 + 100)}`;
     localStorage.setItem("rd-name", name);
     setMe({ id, name, color: colorFor(id) });
     if (online) setSeat({ x: 4 + Math.random() * (W - 8), y: ROOM_H + 5 + Math.random() * 8 });
@@ -203,7 +203,7 @@ export default function RoomDrop() {
         const st = seatRef.current;
         ch.track({ name: me.name, color: me.color, x: st?.x ?? null, y: st?.y ?? null });
       } else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT") {
-        setStatus("연결이 끊겼어요. 새로고침해 주세요.");
+        setStatus("Disconnected. Please refresh.");
       }
     });
     chRef.current = ch;
@@ -242,7 +242,7 @@ export default function RoomDrop() {
     if (!m || !target || !target.seat || !seat) return;
     const now = Date.now();
     if (now - lastSent.current < 2000) {
-      setToast("루돌프가 쉬는 중이에요. 2초만요!");
+      setToast("Rudolph needs 2 seconds to rest!");
       return;
     }
     lastSent.current = now;
@@ -264,13 +264,13 @@ export default function RoomDrop() {
     };
     chRef.current?.send({ type: "broadcast", event: "gift", payload: g });
     addFlight(g);
-    setToast(`루돌프가 ${target.name} 님에게 출발!`);
+    setToast(`Rudolph is on the way to ${target.name}!`);
     setTarget(null);
     setCustom("");
     const { error } = await supabase
       .from("gifts")
       .insert({ to_id: g.to, to_name: g.toName.slice(0, 10), from_name: g.fromName, gift: g.e, message: g.msg });
-    if (error) setToast("선물 기록을 남기지 못했어요");
+    if (error) setToast("Couldn't save the gift record");
   };
 
   const counts = useMemo(() => {
@@ -296,20 +296,20 @@ export default function RoomDrop() {
       {/* header */}
       <div className="relative z-20 flex items-end justify-between gap-2 px-3 pb-2 pt-3">
         <div>
-          <div className="text-xl font-black leading-none">이 방의 산타 🎅</div>
-          <div className="mt-1 text-xs text-white/75">지금 접속한 사람에게 루돌프로 선물 보내기</div>
+          <div className="text-xl font-black leading-none">Room Santa 🎅</div>
+          <div className="mt-1 text-xs text-white/75">Send gifts by reindeer to anyone online here</div>
         </div>
         <div className="text-right text-[11px] leading-tight text-white/85">
           <div>
-            <span className="text-[#3ecf8e]">●</span> {online}명 접속
+            <span className="text-[#3ecf8e]">●</span> {online} online
           </div>
-          <div>🎁 {rows.length}개 배달</div>
+          <div>🎁 {rows.length} delivered</div>
         </div>
       </div>
 
       {top.length > 0 && (
         <div className="relative z-20 mx-3 mb-1 truncate rounded-lg bg-white/10 px-2 py-1 text-[11px]">
-          선물 부자 {top.map((t, i) => `${i + 1}. ${t.name} 🎁${t.n}`).join("  ")}
+          Most gifted {top.map((t, i) => `${i + 1}. ${t.name} 🎁${t.n}`).join("  ")}
         </div>
       )}
 
@@ -324,7 +324,7 @@ export default function RoomDrop() {
           <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full" preserveAspectRatio="none">
             <rect x={0} y={ROOM_H} width={W} height={H - ROOM_H} fill="#1b2335" />
             <text x={W / 2} y={ROOM_H + 3.2} fontSize={2.2} fill="#8b93a3" textAnchor="middle">
-              온라인석 · 현장 밖에서 들어온 사람
+              Online seats · joining from outside
             </text>
             {ZONES.map((z, i) => (
               <g key={i}>
@@ -344,7 +344,7 @@ export default function RoomDrop() {
               <button
                 key={p.id}
                 onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => (seat ? setTarget(p) : setToast("먼저 내 자리를 눌러 주세요"))}
+                onClick={() => (seat ? setTarget(p) : setToast("Tap your seat first"))}
                 className="absolute z-20 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
                 style={{ left: pct(p.seat!.x, W), top: pct(p.seat!.y, H) }}
               >
@@ -368,7 +368,7 @@ export default function RoomDrop() {
                   <span className="absolute -right-2 -top-2 rounded-full bg-[#e63946] px-1 text-[9px] font-black leading-4">🎁{myCount}</span>
                 )}
               </span>
-              <span className="mt-0.5 rounded bg-white px-1 text-[10px] font-black text-black">나 · {me.name}</span>
+              <span className="mt-0.5 rounded bg-white px-1 text-[10px] font-black text-black">You · {me.name}</span>
             </div>
           )}
 
@@ -378,15 +378,15 @@ export default function RoomDrop() {
 
           {me && !seat && (
             <div className="pointer-events-none absolute inset-x-2 top-1/3 z-30 rounded-xl bg-black/75 p-3 text-center text-sm font-bold">
-              지금 앉아 있는 자리를 지도에서 눌러 주세요
-              <div className="mt-1 text-xs font-normal text-white/70">현장 밖이라면 맨 아래 온라인석을 누르세요</div>
+              Tap where you're sitting on the map
+              <div className="mt-1 text-xs font-normal text-white/70">Not at the venue? Tap the online seats at the bottom</div>
             </div>
           )}
         </div>
       </div>
 
       <div className="relative z-20 px-3 pb-3 pt-2 text-center text-[11px] text-white/65">
-        {status || (seat ? "사람을 누르면 선물 보내기 · 다른 자리를 누르면 자리 옮기기" : "")}
+        {status || (seat ? "Tap a person to send a gift · tap elsewhere to move" : "")}
       </div>
 
       {toast && (
@@ -399,24 +399,24 @@ export default function RoomDrop() {
       {!me && (
         <div className="absolute inset-0 z-40 flex items-end justify-center bg-black/35 p-4">
           <div className="w-full max-w-sm rounded-2xl bg-[#17203a] p-4 shadow-2xl">
-            <div className="text-2xl font-black">이 방의 산타 🎅</div>
+            <div className="text-2xl font-black">Room Santa 🎅</div>
             <p className="mt-1 text-sm text-white/80">
-              Builder Day 서울, AB180 20층 지도예요. 내 자리를 찍고, 지금 접속해 있는 사람에게 루돌프로 선물을 보내세요.
+              This is Builder Day Seoul at AB180, 20F. Tap your seat, then send gifts by reindeer to anyone online right now.
             </p>
             <input
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && join(false)}
               maxLength={10}
-              placeholder="닉네임"
+              placeholder="Nickname"
               className="mt-3 w-full rounded-lg bg-white px-3 py-2 text-base text-black outline-none"
             />
             <div className="mt-2 flex gap-2">
               <button onClick={() => join(false)} className="flex-1 rounded-lg bg-[#e63946] py-2 font-black">
-                현장에 있어요
+                I'm here
               </button>
               <button onClick={() => join(true)} className="flex-1 rounded-lg bg-white/15 py-2 font-bold">
-                온라인으로 볼게요
+                Joining online
               </button>
             </div>
           </div>
@@ -427,8 +427,8 @@ export default function RoomDrop() {
       {target && (
         <div className="absolute inset-0 z-40 flex items-end justify-center bg-black/40 p-4" onClick={() => setTarget(null)}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-4 text-black shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="text-sm text-black/60">루돌프에게 맡길 선물</div>
-            <div className="text-lg font-black">{target.name} 님에게</div>
+            <div className="text-sm text-black/60">Pick a gift for Rudolph to deliver</div>
+            <div className="text-lg font-black">To {target.name}</div>
             <div className="mt-3 grid grid-cols-3 gap-2">
               {GIFTS.map((g) => (
                 <button key={g.name} onClick={() => give(g)} className="rounded-xl bg-black/5 p-2 text-center active:bg-black/15">
@@ -441,12 +441,12 @@ export default function RoomDrop() {
               value={custom}
               onChange={(e) => setCustom(e.target.value)}
               maxLength={40}
-              placeholder="카드에 한 줄 (비우면 기본 문구)"
+              placeholder="Add a card message (optional)"
               className="mt-3 w-full rounded-lg border border-black/20 px-3 py-2 text-base outline-none"
             />
             <label className="mt-2 flex items-center gap-2 text-sm">
               <input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} className="h-4 w-4" />
-              몰래 산타로 보내기 (내 이름 숨김)
+              Send as a secret Santa (hide my name)
             </label>
           </div>
         </div>
@@ -458,7 +458,7 @@ export default function RoomDrop() {
           <div className="w-full max-w-xs rounded-3xl bg-white p-5 text-center text-black shadow-2xl">
             <div className="gift-shake text-5xl">🎁</div>
             <div className="mt-2 text-lg font-black">
-              {current.fromName ? `${current.fromName} 산타가` : "누군가 몰래"} 선물을 놓고 갔어요
+              {current.fromName ? `${current.fromName} left you a gift` : "A secret Santa left you a gift"}
             </div>
             <button
               onClick={() => {
@@ -467,7 +467,7 @@ export default function RoomDrop() {
               }}
               className="mt-4 w-full rounded-xl bg-[#e63946] py-2 font-black text-white"
             >
-              열어 보기
+              Open it
             </button>
           </div>
         </div>
@@ -479,10 +479,10 @@ export default function RoomDrop() {
             <div className="text-6xl">{opened.e}</div>
             <div className="mt-2 text-sm font-bold text-[#e63946]">{opened.name}</div>
             <div className="mt-1 text-xl font-black">“{opened.msg}”</div>
-            <div className="mt-1 text-sm text-black/60">from {opened.fromName ?? "몰래 산타"}</div>
+            <div className="mt-1 text-sm text-black/60">from {opened.fromName ?? "a secret Santa"}</div>
             <div className="mt-4 flex gap-2">
               <button onClick={() => setOpened(null)} className="flex-1 rounded-xl bg-black/10 py-2 font-bold">
-                닫기
+                Close
               </button>
               {opened.from && (
               <button
@@ -490,11 +490,11 @@ export default function RoomDrop() {
                   const p = seated.find((x) => x.id === opened.from);
                   setOpened(null);
                   if (p) setTarget(p);
-                  else setToast("산타가 이미 떠났어요");
+                  else setToast("That Santa already left");
                 }}
                 className="flex-1 rounded-xl bg-black py-2 font-bold text-white"
               >
-                답례하기
+                Send one back
               </button>
               )}
             </div>
