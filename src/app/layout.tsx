@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Snowball Room ❄️ — this room in 3D: walk around and snowball everyone",
+  title: "You Wanna Fight? Happy Christmas",
   description:
     "The Builder Day Seoul room rebuilt in 3D, and it is snowing. Spawn, walk with arrow keys or the on-screen pad, and snowball the roaming bots and everyone online. Live on Supabase Realtime.",
 };

@@ -596,7 +596,7 @@ export default function SnowFight() {
       {/* HUD */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 bg-gradient-to-b from-black/60 to-transparent px-3 pb-6 pt-3">
         <div>
-          <div className="text-xl font-black leading-none">Snowball Room ❄️</div>
+          <div className="text-xl font-black leading-none">You Wanna Fight? 🎄</div>
           <div className="mt-1 text-xs text-white/80">This room, in 3D. Walk around and snowball everyone.</div>
         </div>
         <div className="text-right text-[12px] leading-tight">
@@ -675,7 +675,7 @@ export default function SnowFight() {
       {!started && (
         <div className="absolute inset-x-0 bottom-0 z-40 flex justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl bg-[#17203a]/95 p-4 shadow-2xl">
-            <div className="text-2xl font-black">Snowball Room ❄️</div>
+            <div className="text-2xl font-black">You Wanna Fight? 🎄</div>
             <p className="mt-1 text-sm text-white/85">
               The Builder Day Seoul room, rebuilt in 3D, and it is snowing. Spawn at the back, walk around, and snowball the bots and everyone else who is online.
             </p>
