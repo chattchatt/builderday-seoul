@@ -14,17 +14,17 @@ import { supabase } from "@/lib/supabase";
 // TV stands on the left (curtain) wall, an open glass partition on the right
 // leading to a second space.
 const BASE = "/builderday-seoul";
-const MD = `${BASE}/models/kenney`;
-const ROOM = { x0: -8, x1: 8, z0: -13, z1: 13 };
+export const MD = `${BASE}/models/kenney`;
+export const ROOM = { x0: -8, x1: 8, z0: -13, z1: 13 };
 const SIDE = { x0: 8, x1: 14 }; // the space past the glass partition
-const FLOOR = { x0: ROOM.x0, x1: SIDE.x1, z0: ROOM.z0, z1: ROOM.z1 };
-const CENTER = new THREE.Vector3((FLOOR.x0 + FLOOR.x1) / 2, 0, 0);
+export const FLOOR = { x0: ROOM.x0, x1: SIDE.x1, z0: ROOM.z0, z1: ROOM.z1 };
+export const CENTER = new THREE.Vector3((FLOOR.x0 + FLOOR.x1) / 2, 0, 0);
 const EYE = 1.25;
 const SCREEN_Z = ROOM.z0 + 0.2;
 const ONLINE = { x0: 10, x1: 13.4, z0: 6, z1: 12 }; // "online corner" in the side space
 const SKY = new THREE.Vector3(0, 14, -9);
 const TABLE_ROWS = [-8.5, -4.5, -0.5, 3.5, 7.5];
-const TABLES = TABLE_ROWS.flatMap((z) => [
+export const TABLES = TABLE_ROWS.flatMap((z) => [
   { x: -3.9, z, w: 6.6 },
   { x: 3.9, z, w: 6.6 },
 ]);
@@ -60,16 +60,16 @@ type GiftMsg = {
   tz: number;
 };
 type GiftRow = { to_id: string; to_name: string };
-type Phase = "intro" | "pick" | "seated";
+export type Phase = "intro" | "pick" | "seated";
 
-function colorFor(id: string) {
+export function colorFor(id: string) {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return `hsl(${h % 360}, 75%, 62%)`;
 }
 const clampX = (v: number) => Math.max(FLOOR.x0 + 0.6, Math.min(FLOOR.x1 - 0.6, v));
 const clampZ = (v: number) => Math.max(FLOOR.z0 + 0.6, Math.min(FLOOR.z1 - 0.6, v));
-function charUrl(id: string) {
+export function charUrl(id: string) {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return `${MD}/characters/character-${CHARS[h % CHARS.length]}.glb`;
@@ -115,7 +115,7 @@ async function enableOrientation(): Promise<boolean> {
 }
 
 // ---------- 3D pieces ----------
-class Safe extends Component<{ children: ReactNode }, { failed: boolean }> {
+export class Safe extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -125,7 +125,7 @@ class Safe extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 }
 
-function Model({ url, scale = 1, position, rotation }: { url: string; scale?: number; position?: [number, number, number]; rotation?: [number, number, number] }) {
+export function Model({ url, scale = 1, position, rotation }: { url: string; scale?: number; position?: [number, number, number]; rotation?: [number, number, number] }) {
   const { scene } = useGLTF(url);
   const obj = useMemo(() => scene.clone(true), [scene]);
   return <primitive object={obj} scale={scale} position={position} rotation={rotation} />;
@@ -171,7 +171,7 @@ function useScreenTexture() {
   }, []);
 }
 
-function Room({ phase, onFloor }: { phase: Phase; onFloor: (x: number, z: number) => void }) {
+export function Room({ phase, onFloor }: { phase: Phase; onFloor: (x: number, z: number) => void }) {
   const screenTex = useScreenTexture();
   const down = (e: ThreeEvent<PointerEvent>) => {
     if (phase !== "pick") return;
@@ -347,7 +347,7 @@ function Avatar({
   );
 }
 
-function Snowfall({ boost }: { boost: number }) {
+export function Snowfall({ boost }: { boost: number }) {
   const N = 1400;
   const geo = useMemo(() => {
     const g = new THREE.BufferGeometry();

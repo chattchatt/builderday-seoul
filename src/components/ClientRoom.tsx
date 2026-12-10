@@ -2,8 +2,8 @@
 
 import dynamic from "next/dynamic";
 
-const Room3D = dynamic(() => import("@/components/Room3D"), { ssr: false });
+const SnowFight = dynamic(() => import("@/components/SnowFight"), { ssr: false });
 
 export default function ClientRoom() {
-  return <Room3D />;
+  return <SnowFight />;
 }
