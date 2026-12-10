@@ -10,7 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { FLOOR, MD, Room, Safe, Snowfall, TABLES, charUrl } from "@/components/Room3D";
 
 // ---------- game rules (edit here) ----------
-const SPAWN = { x: 0, z: 11.5, th: Math.PI }; // back of the room, facing the front screen
+const SPAWN = { x: 0, z: 9.6, th: Math.PI }; // back of the room, facing the front screen
 const SPEED = 4.2;
 const TURN = 2.6;
 const MY_HP = 3;
@@ -256,7 +256,12 @@ function World({
     if (G.started) {
       const fx = Math.sin(me.th);
       const fz = Math.cos(me.th);
-      camWant.set(me.pos.x - fx * 4.6, 3.1, me.pos.z - fz * 4.6);
+      // stay inside the walls so the room is always in view
+      camWant.set(
+        Math.max(FLOOR.x0 + 0.4, Math.min(FLOOR.x1 - 0.4, me.pos.x - fx * 4.2)),
+        3.0,
+        Math.max(FLOOR.z0 + 0.4, Math.min(FLOOR.z1 - 0.4, me.pos.z - fz * 4.2)),
+      );
       camera.position.lerp(camWant, 1 - Math.pow(0.001, dt));
       look.set(me.pos.x + fx * 3, 1.1, me.pos.z + fz * 3);
       camera.lookAt(look);
@@ -304,11 +309,11 @@ function World({
       const tx = me.pos.x - b.pos.x;
       const tz = me.pos.z - b.pos.z;
       const md = Math.hypot(tx, tz);
-      if (G.started && me.alive && md < 10 && t > b.nextThrow) {
-        b.nextThrow = t + 1.8 + Math.random() * 2.2;
+      if (G.started && me.alive && md < 8 && t > b.nextThrow) {
+        b.nextThrow = t + 2.6 + Math.random() * 2.4;
         b.th = Math.atan2(tx, tz);
         const flight = md / 12;
-        const wob = () => (Math.random() - 0.5) * 1.6;
+        const wob = () => (Math.random() - 0.5) * 2.6;
         G.balls.push({
           pos: new THREE.Vector3(b.pos.x, 1.6, b.pos.z),
           vel: new THREE.Vector3((tx + wob()) / flight, 0.5 * 9.8 * 0.6 * flight + (-0.4) / flight, (tz + wob()) / flight),
