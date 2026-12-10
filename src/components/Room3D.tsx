@@ -1,31 +1,35 @@
 "use client";
 
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Html } from "@react-three/drei";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Html, useAnimations, useGLTF } from "@react-three/drei";
+import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { clone as skeletonClone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 
-// ---------- room (meters; stage is toward -z) ----------
-const HALF_W = 14;
-const HALF_D = 10;
+// ---------- room (meters; the front screen is toward -z) ----------
+// Laid out from a photo of the Builder Day Seoul room (AB180): a long room,
+// screen + whiteboard on the front wall, long white tables in rows,
+// TV stands on the left (curtain) wall, an open glass partition on the right
+// leading to a second space.
+const BASE = "/builderday-seoul";
+const MD = `${BASE}/models/kenney`;
+const ROOM = { x0: -8, x1: 8, z0: -13, z1: 13 };
+const SIDE = { x0: 8, x1: 14 }; // the space past the glass partition
+const FLOOR = { x0: ROOM.x0, x1: SIDE.x1, z0: ROOM.z0, z1: ROOM.z1 };
+const CENTER = new THREE.Vector3((FLOOR.x0 + FLOOR.x1) / 2, 0, 0);
 const EYE = 1.25;
-const ONLINE = { x0: 7, x1: 13, z0: 6, z1: 9 }; // "online corner" for people not at the venue
-const SKY = new THREE.Vector3(0, 14, -6);
-
-type Box = { x: number; z: number; w: number; d: number; h: number; color: string };
-const FURNITURE: Box[] = [
-  { x: 0, z: -8, w: 11, d: 3.4, h: 0.5, color: "#2a2f3a" }, // stage
-  { x: -9.5, z: 7.5, w: 4, d: 1.3, h: 0.85, color: "#7a5a3a" }, // snack table
-  { x: -6, z: -1, w: 3, d: 1.1, h: 0.75, color: "#d6d1c8" },
-  { x: 0, z: -1, w: 3, d: 1.1, h: 0.75, color: "#d6d1c8" },
-  { x: 6, z: -1, w: 3, d: 1.1, h: 0.75, color: "#d6d1c8" },
-  { x: -6, z: 3, w: 3, d: 1.1, h: 0.75, color: "#d6d1c8" },
-  { x: 0, z: 3, w: 3, d: 1.1, h: 0.75, color: "#d6d1c8" },
-  { x: 6, z: 3, w: 3, d: 1.1, h: 0.75, color: "#d6d1c8" },
-  { x: 12.2, z: 1, w: 1.2, d: 4, h: 0.55, color: "#4b5468" }, // sofa
-];
+const SCREEN_Z = ROOM.z0 + 0.2;
+const ONLINE = { x0: 10, x1: 13.4, z0: 6, z1: 12 }; // "online corner" in the side space
+const SKY = new THREE.Vector3(0, 14, -9);
+const TABLE_ROWS = [-8.5, -4.5, -0.5, 3.5, 7.5];
+const TABLES = TABLE_ROWS.flatMap((z) => [
+  { x: -3.9, z, w: 6.6 },
+  { x: 3.9, z, w: 6.6 },
+]);
+const CHAIRS = TABLES.flatMap((t) => [-2.6, -1.3, 0, 1.3, 2.6].map((dx) => ({ x: t.x + dx, z: t.z + 0.8 })));
+const CHARS = ["male-a", "male-b", "male-c", "male-d", "male-e", "male-f", "male-g", "female-a", "female-b", "female-c", "female-d", "female-e", "female-f"];
 
 const GIFTS = [
   { e: "🎁", name: "Surprise gift", msg: "Merry Christmas!" },
@@ -62,8 +66,13 @@ function colorFor(id: string) {
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return `hsl(${h % 360}, 75%, 62%)`;
 }
-const clampX = (v: number) => Math.max(-HALF_W + 0.8, Math.min(HALF_W - 0.8, v));
-const clampZ = (v: number) => Math.max(-HALF_D + 0.8, Math.min(HALF_D - 0.8, v));
+const clampX = (v: number) => Math.max(FLOOR.x0 + 0.6, Math.min(FLOOR.x1 - 0.6, v));
+const clampZ = (v: number) => Math.max(FLOOR.z0 + 0.6, Math.min(FLOOR.z1 - 0.6, v));
+function charUrl(id: string) {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `${MD}/characters/character-${CHARS[h % CHARS.length]}.glb`;
+}
 
 // ---------- device orientation (phone as a window into the room) ----------
 const orient = { alpha: 0, beta: 90, gamma: 0, has: false, alpha0: null as number | null };
@@ -105,51 +114,60 @@ async function enableOrientation(): Promise<boolean> {
 }
 
 // ---------- 3D pieces ----------
+class Safe extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+function Model({ url, scale = 1, position, rotation }: { url: string; scale?: number; position?: [number, number, number]; rotation?: [number, number, number] }) {
+  const { scene } = useGLTF(url);
+  const obj = useMemo(() => scene.clone(true), [scene]);
+  return <primitive object={obj} scale={scale} position={position} rotation={rotation} />;
+}
+
+function Character({ url, emote }: { url: string; emote: boolean }) {
+  const { scene, animations } = useGLTF(url);
+  const obj = useMemo(() => skeletonClone(scene), [scene]);
+  const ref = useRef<THREE.Group>(null);
+  const { actions } = useAnimations(animations, ref);
+  useEffect(() => {
+    const a = actions[emote ? "emote-yes" : "idle"];
+    a?.reset().fadeIn(0.2).play();
+    return () => {
+      a?.fadeOut(0.2);
+    };
+  }, [actions, emote]);
+  return (
+    <group ref={ref}>
+      <primitive object={obj} scale={2.6} />
+    </group>
+  );
+}
+
 function useScreenTexture() {
   return useMemo(() => {
     const c = document.createElement("canvas");
     c.width = 1024;
-    c.height = 360;
+    c.height = 400;
     const g = c.getContext("2d")!;
     g.fillStyle = "#07130e";
     g.fillRect(0, 0, c.width, c.height);
     g.fillStyle = "#3ecf8e";
-    g.font = "bold 92px -apple-system, Helvetica, Arial, sans-serif";
+    g.font = "bold 100px -apple-system, Helvetica, Arial, sans-serif";
     g.textAlign = "center";
-    g.fillText("BUILDER DAY", 512, 150);
+    g.fillText("BUILDER DAY", 512, 170);
     g.fillStyle = "#ffffff";
     g.font = "bold 64px -apple-system, Helvetica, Arial, sans-serif";
-    g.fillText("SEOUL · ROOM SANTA 🎅", 512, 260);
+    g.fillText("SEOUL · ROOM SANTA", 512, 280);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   }, []);
-}
-
-function Tree({ x, z }: { x: number; z: number }) {
-  const star = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
-    if (star.current) star.current.rotation.y = clock.getElapsedTime();
-  });
-  return (
-    <group position={[x, 0, z]}>
-      <mesh position={[0, 0.3, 0]}>
-        <cylinderGeometry args={[0.18, 0.22, 0.6, 12]} />
-        <meshStandardMaterial color="#6b4423" />
-      </mesh>
-      {[0, 1, 2].map((i) => (
-        <mesh key={i} position={[0, 1 + i * 0.75, 0]}>
-          <coneGeometry args={[1.3 - i * 0.35, 1.3, 16]} />
-          <meshStandardMaterial color="#1f7a4d" />
-        </mesh>
-      ))}
-      <mesh ref={star} position={[0, 3.05, 0]}>
-        <octahedronGeometry args={[0.22]} />
-        <meshStandardMaterial color="#ffd23f" emissive="#ffd23f" emissiveIntensity={1.5} />
-      </mesh>
-      <pointLight position={[0, 2, 0]} color="#ffcf7a" intensity={6} distance={6} />
-    </group>
-  );
 }
 
 function Room({ phase, onFloor }: { phase: Phase; onFloor: (x: number, z: number) => void }) {
@@ -159,61 +177,122 @@ function Room({ phase, onFloor }: { phase: Phase; onFloor: (x: number, z: number
     e.stopPropagation();
     onFloor(clampX(e.point.x), clampZ(e.point.z));
   };
+  const fw = FLOOR.x1 - FLOOR.x0;
+  const fd = FLOOR.z1 - FLOOR.z0;
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} onPointerDown={down}>
-        <planeGeometry args={[HALF_W * 2, HALF_D * 2]} />
-        <meshStandardMaterial color="#9e978d" />
+      {/* floor (main room + side space) */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[CENTER.x, 0, 0]} onPointerDown={down}>
+        <planeGeometry args={[fw, fd]} />
+        <meshStandardMaterial color="#8f8a84" />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[(ONLINE.x0 + ONLINE.x1) / 2, 0.01, (ONLINE.z0 + ONLINE.z1) / 2]}>
         <planeGeometry args={[ONLINE.x1 - ONLINE.x0, ONLINE.z1 - ONLINE.z0]} />
         <meshStandardMaterial color="#3b4a6b" />
       </mesh>
-      <Html position={[(ONLINE.x0 + ONLINE.x1) / 2, 0.05, ONLINE.z1 - 0.3]} center zIndexRange={[1, 0]}>
-        <div className="pointer-events-none whitespace-nowrap text-[10px] font-bold text-white/80">ONLINE CORNER</div>
+      <Html position={[(ONLINE.x0 + ONLINE.x1) / 2, 0.05, ONLINE.z1 - 0.4]} center zIndexRange={[1, 0]}>
+        <div className="pointer-events-none whitespace-nowrap text-[10px] font-bold text-white/85">ONLINE CORNER</div>
       </Html>
+      {/* ceiling: one-sided, so it hides from the top view */}
+      {phase === "seated" && (
+        <group>
+          <mesh rotation={[Math.PI / 2, 0, 0]} position={[CENTER.x, 3.4, 0]}>
+            <planeGeometry args={[fw, fd]} />
+            <meshStandardMaterial color="#f1f1ee" side={THREE.FrontSide} />
+          </mesh>
+          {[-7, -1, 5, 11].map((z, i) => (
+            <mesh key={i} position={[0, 3.36, z]} rotation={[0, 0.55, 0]}>
+              <boxGeometry args={[0.08, 0.04, 9]} />
+              <meshBasicMaterial color="#ffffff" />
+            </mesh>
+          ))}
+        </group>
+      )}
       {/* walls */}
-      <mesh position={[0, 2, -HALF_D]}>
-        <boxGeometry args={[HALF_W * 2, 4, 0.3]} />
-        <meshStandardMaterial color="#ece8e1" />
+      <mesh position={[CENTER.x, 1.7, ROOM.z0]}>
+        <boxGeometry args={[fw, 3.4, 0.25]} />
+        <meshStandardMaterial color="#ecebe7" />
       </mesh>
-      <mesh position={[0, 2, HALF_D]}>
-        <boxGeometry args={[HALF_W * 2, 4, 0.3]} />
-        <meshStandardMaterial color="#ece8e1" />
+      <mesh position={[CENTER.x, 1.7, ROOM.z1]}>
+        <boxGeometry args={[fw, 3.4, 0.25]} />
+        <meshStandardMaterial color="#ecebe7" />
       </mesh>
-      <mesh position={[-HALF_W, 2, 0]}>
-        <boxGeometry args={[0.3, 4, HALF_D * 2]} />
-        <meshStandardMaterial color="#dcd7cf" />
+      <mesh position={[ROOM.x0, 1.7, 0]}>
+        <boxGeometry args={[0.25, 3.4, fd]} />
+        <meshStandardMaterial color="#1c1c1f" />
       </mesh>
-      <mesh position={[HALF_W, 2, 0]}>
-        <boxGeometry args={[0.3, 4, HALF_D * 2]} />
-        <meshStandardMaterial color="#cfd6e3" />
+      <mesh position={[SIDE.x1, 1.7, 0]}>
+        <boxGeometry args={[0.25, 3.4, fd]} />
+        <meshStandardMaterial color="#e4e2dc" />
       </mesh>
-      {/* big screen */}
-      <mesh position={[0, 2.5, -HALF_D + 0.18]}>
-        <planeGeometry args={[8, 2.8]} />
-        <meshBasicMaterial map={screenTex} toneMapped={false} />
-      </mesh>
-      {FURNITURE.map((b, i) => (
-        <mesh key={i} position={[b.x, b.h / 2, b.z]} onPointerDown={down}>
-          <boxGeometry args={[b.w, b.h, b.d]} />
-          <meshStandardMaterial color={b.color} />
+      {/* open glass partition */}
+      {[-12, -6, 6, 12].map((z, i) => (
+        <mesh key={i} position={[ROOM.x1, 1.7, z]}>
+          <boxGeometry args={[0.12, 3.4, 2]} />
+          <meshStandardMaterial color="#cfe8ff" transparent opacity={0.35} />
         </mesh>
       ))}
-      <Tree x={-10.5} z={-7.5} />
-      <Tree x={10.5} z={-7.5} />
+      {/* front wall: screen + whiteboard */}
+      <mesh position={[-1.5, 1.9, SCREEN_Z]}>
+        <planeGeometry args={[6.4, 2.5]} />
+        <meshBasicMaterial map={screenTex} toneMapped={false} />
+      </mesh>
+      <mesh position={[4.6, 1.6, SCREEN_Z]}>
+        <planeGeometry args={[4, 1.8]} />
+        <meshStandardMaterial color="#fbfbfb" />
+      </mesh>
+      {/* TV stands on the curtain wall */}
+      {[-9, -2, 5].map((z, i) => (
+        <group key={i} position={[ROOM.x0 + 0.7, 0, z]} rotation={[0, Math.PI / 2, 0]}>
+          <mesh position={[0, 0.8, 0]}>
+            <boxGeometry args={[0.12, 1.6, 0.12]} />
+            <meshStandardMaterial color="#222" />
+          </mesh>
+          <mesh position={[0, 1.75, 0]}>
+            <boxGeometry args={[i === 0 ? 2.4 : 1.9, i === 0 ? 1.4 : 1.1, 0.08]} />
+            <meshStandardMaterial color="#111" />
+          </mesh>
+          <mesh position={[0, 1.75, 0.05]}>
+            <planeGeometry args={[i === 0 ? 2.25 : 1.75, i === 0 ? 1.25 : 0.95]} />
+            <meshBasicMaterial color="#d9ccff" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+      {/* long white tables + black chairs */}
+      {TABLES.map((t, i) => (
+        <mesh key={i} position={[t.x, 0.37, t.z]} onPointerDown={down}>
+          <boxGeometry args={[t.w, 0.74, 0.75]} />
+          <meshStandardMaterial color="#f4f4f2" />
+        </mesh>
+      ))}
+      <Safe>
+        <Suspense fallback={null}>
+          {CHAIRS.map((c, i) => (
+            <Model key={i} url={`${MD}/furniture/chairDesk.glb`} scale={2} position={[c.x, 0, c.z]} rotation={[0, Math.PI, 0]} />
+          ))}
+          <Model url={`${MD}/holiday/tree-decorated.glb`} scale={1.4} position={[-6.6, 0, -11.6]} />
+          <Model url={`${MD}/holiday/tree-decorated.glb`} scale={1.4} position={[11.5, 0, -11.4]} />
+          <Model url={`${MD}/holiday/snowman.glb`} scale={1.6} position={[-6.6, 0, 11.6]} />
+          <Model url={`${MD}/furniture/loungeSofa.glb`} scale={2} position={[13.2, 0, 0]} rotation={[0, -Math.PI / 2, 0]} />
+        </Suspense>
+      </Safe>
+      <pointLight position={[-6.6, 2.2, -11]} color="#ffcf7a" intensity={6} distance={7} />
     </group>
   );
 }
 
 function Avatar({
   p,
+  id,
   count,
+  emote,
   isMe,
   onTap,
 }: {
   p: { name: string; color: string; seat: Seat };
+  id: string;
   count: number;
+  emote: boolean;
   isMe?: boolean;
   onTap?: () => void;
 }) {
@@ -223,29 +302,40 @@ function Avatar({
     e.stopPropagation();
     onTap();
   };
+  const fallback = (
+    <mesh position={[0, 0.8, 0]}>
+      <capsuleGeometry args={[0.3, 0.9, 4, 12]} />
+      <meshStandardMaterial color={p.color} />
+    </mesh>
+  );
   return (
     <group position={[p.seat.x, 0, p.seat.z]}>
-      <group onClick={click}>
-        <mesh position={[0, 0.65, 0]}>
-          <capsuleGeometry args={[0.32, 0.6, 4, 12]} />
-          <meshStandardMaterial color={p.color} />
-        </mesh>
-        <mesh position={[0, 1.38, 0]}>
-          <sphereGeometry args={[0.27, 16, 16]} />
-          <meshStandardMaterial color="#f2d6bd" />
-        </mesh>
-        {/* santa hat */}
-        <mesh position={[0, 1.7, 0]}>
-          <coneGeometry args={[0.22, 0.42, 14]} />
-          <meshStandardMaterial color="#e63946" />
-        </mesh>
-        <mesh position={[0, 1.93, 0]}>
-          <sphereGeometry args={[0.07, 10, 10]} />
-          <meshStandardMaterial color="#ffffff" />
-        </mesh>
+      <group rotation={[0, Math.PI, 0]}>
+        <Safe>
+          <Suspense fallback={fallback}>
+            <Character url={charUrl(id)} emote={emote} />
+          </Suspense>
+        </Safe>
       </group>
+      {/* invisible, generous tap target */}
+      <mesh position={[0, 0.95, 0]} onClick={click}>
+        <cylinderGeometry args={[0.55, 0.55, 1.9, 10]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+      <Safe>
+        <Suspense fallback={null}>
+          {Array.from({ length: Math.min(count, 4) }, (_, i) => (
+            <Model
+              key={i}
+              url={`${MD}/holiday/${i % 2 ? "present-b-cube" : "present-a-cube"}.glb`}
+              scale={1.3}
+              position={[Math.cos(i * 1.7) * 0.7, 0, Math.sin(i * 1.7) * 0.7]}
+            />
+          ))}
+        </Suspense>
+      </Safe>
       {!isMe && (
-        <Html position={[0, 2.25, 0]} center zIndexRange={[20, 0]}>
+        <Html position={[0, 2.3, 0]} center zIndexRange={[20, 0]}>
           <div className="pointer-events-none flex flex-col items-center whitespace-nowrap">
             {count > 0 && <div className="rounded-full bg-[#e63946] px-1.5 text-[11px] font-black text-white">🎁 {count}</div>}
             <div className="rounded bg-black/65 px-1.5 py-0.5 text-[12px] font-bold text-white">{p.name}</div>
@@ -260,22 +350,31 @@ function Reindeer({ g }: { g: GiftMsg }) {
   const ref = useRef<THREE.Group>(null);
   const born = useRef<number | null>(null);
   const a = useMemo(() => new THREE.Vector3(g.sx, g.sy, g.sz), [g]);
-  const b = useMemo(() => new THREE.Vector3(g.tx, 1.6, g.tz), [g]);
+  const b = useMemo(() => new THREE.Vector3(g.tx, 1.2, g.tz), [g]);
+  const next = useMemo(() => new THREE.Vector3(), []);
+  const at = (t: number, out: THREE.Vector3) => {
+    const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    out.lerpVectors(a, b, e);
+    out.y += Math.sin(Math.PI * e) * 3;
+    return out;
+  };
   useFrame(({ clock }) => {
     if (born.current == null) born.current = clock.getElapsedTime();
     const t = Math.min(1, (clock.getElapsedTime() - born.current) / 1.8);
-    const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    if (ref.current) {
-      ref.current.position.lerpVectors(a, b, e);
-      ref.current.position.y += Math.sin(Math.PI * e) * 3;
-    }
+    if (!ref.current) return;
+    at(t, ref.current.position);
+    if (t < 0.98) ref.current.lookAt(at(Math.min(1, t + 0.02), next));
   });
   return (
     <group ref={ref} position={[g.sx, g.sy, g.sz]}>
-      <Html center zIndexRange={[40, 30]}>
-        <div className="pointer-events-none whitespace-nowrap text-4xl drop-shadow-[0_0_12px_rgba(255,255,255,0.95)]">
-          🦌<span className="text-2xl">{g.e}</span>
-        </div>
+      <Safe>
+        <Suspense fallback={null}>
+          <Model url={`${MD}/holiday/reindeer.glb`} scale={1.4} />
+          <Model url={`${MD}/holiday/present-a-cube.glb`} scale={1.2} position={[0, 1.3, -0.25]} />
+        </Suspense>
+      </Safe>
+      <Html position={[0, 2.2, 0]} center zIndexRange={[40, 30]}>
+        <div className="pointer-events-none text-2xl drop-shadow-[0_0_10px_rgba(255,255,255,0.95)]">{g.e}</div>
       </Html>
     </group>
   );
@@ -298,12 +397,12 @@ function CameraRig({
   const e = useMemo(() => new THREE.Euler(0, 0, 0, "YXZ"), []);
   const m = useMemo(() => new THREE.Matrix4(), []);
   const up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
-  const center = useMemo(() => new THREE.Vector3(0, 0, 0), []);
+  const center = CENTER;
   useFrame(({ clock }, dt) => {
     const k = 1 - Math.pow(0.02, dt);
     if (phase === "intro") {
       const t = clock.getElapsedTime() * 0.12;
-      want.set(Math.sin(t) * 17, 11, Math.cos(t) * 17);
+      want.set(CENTER.x + Math.sin(t) * 20, 13, Math.cos(t) * 20);
       camera.position.lerp(want, k);
       m.lookAt(camera.position, center, up);
       q.setFromRotationMatrix(m);
@@ -311,7 +410,7 @@ function CameraRig({
       return;
     }
     if (phase === "pick" || !seat) {
-      want.set(0, 24, 9);
+      want.set(CENTER.x, 27, 11);
       camera.position.lerp(want, k);
       m.lookAt(camera.position, center, up);
       q.setFromRotationMatrix(m);
@@ -349,6 +448,7 @@ export default function Room3D() {
   const [flights, setFlights] = useState<GiftMsg[]>([]);
   const [rows, setRows] = useState<GiftRow[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [emotes, setEmotes] = useState<Set<string>>(() => new Set());
 
   const chRef = useRef<RealtimeChannel | null>(null);
   const meRef = useRef(me);
@@ -390,6 +490,16 @@ export default function Room3D() {
   const addFlight = useCallback((g: GiftMsg) => {
     setFlights((prev) => [...prev, g]);
     setTimeout(() => setFlights((prev) => prev.filter((x) => x.id !== g.id)), 2000);
+    setTimeout(() => setEmotes((prev) => new Set(prev).add(g.to)), 1800);
+    setTimeout(
+      () =>
+        setEmotes((prev) => {
+          const n = new Set(prev);
+          n.delete(g.to);
+          return n;
+        }),
+      4300,
+    );
   }, []);
 
   // gift counts: Database (load) + Realtime (new rows)
@@ -459,7 +569,7 @@ export default function Room3D() {
   const onFloor = (x: number, z: number) => {
     setSeat({ x, z });
     orient.alpha0 = null; // "forward" = the stage, measured when you sit down
-    drag.current = { yaw: Math.atan2(x, z + 8), pitch: -0.05 }; // face the stage
+    drag.current = { yaw: Math.atan2(x + 1.5, z - SCREEN_Z), pitch: -0.05 }; // face the front screen
     setPhase("seated");
   };
 
@@ -543,11 +653,13 @@ export default function Room3D() {
             <Avatar
               key={p.id}
               p={p}
+              id={p.id}
+              emote={emotes.has(p.id)}
               count={counts.get(p.id)?.n ?? 0}
               onTap={() => (seat ? setTarget(p) : setToast("Pick your seat first"))}
             />
           ))}
-          {me && seat && phase !== "seated" && <Avatar p={{ ...me, seat }} count={myCount} isMe />}
+          {me && seat && phase !== "seated" && <Avatar p={{ ...me, seat }} id={me.id} emote={emotes.has(me.id)} count={myCount} isMe />}
           {flights.map((g) => (
             <Reindeer key={g.id} g={g} />
           ))}
@@ -578,7 +690,7 @@ export default function Room3D() {
       {phase === "pick" && (
         <div className="pointer-events-none absolute inset-x-4 bottom-8 rounded-xl bg-black/70 p-3 text-center text-sm font-bold">
           Tap where you are sitting
-          <div className="mt-1 text-xs font-normal text-white/75">Face the stage, then tap your spot on the floor</div>
+          <div className="mt-1 text-xs font-normal text-white/75">Face the front screen, then tap your spot on the floor</div>
         </div>
       )}
 
