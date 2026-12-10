@@ -1,5 +1,5 @@
-import RoomDrop from "@/components/RoomDrop";
+import ClientRoom from "@/components/ClientRoom";
 
 export default function Home() {
-  return <RoomDrop />;
+  return <ClientRoom />;
 }
