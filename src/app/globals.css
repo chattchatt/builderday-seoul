@@ -23,3 +23,8 @@ body {
   80% { transform: rotate(4deg) scale(1.02); }
 }
 .gift-shake { display: inline-block; animation: gift-shake 1s ease-in-out infinite; }
+
+@keyframes fadeout {
+  0%, 60% { opacity: 1; }
+  100% { opacity: 0; }
+}

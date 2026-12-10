@@ -45,6 +45,7 @@ type Seat = { x: number; z: number } | null;
 type Person = { id: string; name: string; color: string; seat: Seat };
 type GiftMsg = {
   id: string;
+  kind?: "gift" | "snow";
   from: string; // "" for a secret Santa
   fromName: string | null;
   to: string;
@@ -346,6 +347,59 @@ function Avatar({
   );
 }
 
+function Snowfall({ boost }: { boost: number }) {
+  const N = 1400;
+  const geo = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    const pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      pos[i * 3] = FLOOR.x0 + Math.random() * (FLOOR.x1 - FLOOR.x0);
+      pos[i * 3 + 1] = Math.random() * 3.3;
+      pos[i * 3 + 2] = FLOOR.z0 + Math.random() * (FLOOR.z1 - FLOOR.z0);
+    }
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    return g;
+  }, []);
+  useFrame(({ clock }, dt) => {
+    const attr = geo.attributes.position as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    const v = 0.5 + Math.min(boost, 6) * 0.35;
+    const t = clock.getElapsedTime();
+    for (let i = 0; i < N; i++) {
+      arr[i * 3 + 1] -= v * dt * (0.6 + (i % 5) * 0.15);
+      arr[i * 3] += Math.sin(t * 0.8 + i) * dt * 0.15;
+      if (arr[i * 3 + 1] < 0) arr[i * 3 + 1] = 3.3;
+    }
+    attr.needsUpdate = true;
+  });
+  return (
+    <points geometry={geo}>
+      <pointsMaterial color="#ffffff" size={0.07} transparent opacity={0.9} depthWrite={false} />
+    </points>
+  );
+}
+
+function Snowball({ g }: { g: GiftMsg }) {
+  const ref = useRef<THREE.Mesh>(null);
+  const born = useRef<number | null>(null);
+  const a = useMemo(() => new THREE.Vector3(g.sx, g.sy, g.sz), [g]);
+  const b = useMemo(() => new THREE.Vector3(g.tx, 1.5, g.tz), [g]);
+  useFrame(({ clock }) => {
+    if (born.current == null) born.current = clock.getElapsedTime();
+    const t = Math.min(1, (clock.getElapsedTime() - born.current) / 0.9);
+    if (!ref.current) return;
+    ref.current.position.lerpVectors(a, b, t);
+    ref.current.position.y += Math.sin(Math.PI * t) * 1.4;
+    ref.current.visible = t < 1;
+  });
+  return (
+    <mesh ref={ref} position={[g.sx, g.sy, g.sz]}>
+      <sphereGeometry args={[0.18, 14, 14]} />
+      <meshStandardMaterial color="#ffffff" emissive="#dfefff" emissiveIntensity={0.6} />
+    </mesh>
+  );
+}
+
 function Reindeer({ g }: { g: GiftMsg }) {
   const ref = useRef<THREE.Group>(null);
   const born = useRef<number | null>(null);
@@ -449,6 +503,7 @@ export default function Room3D() {
   const [rows, setRows] = useState<GiftRow[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [emotes, setEmotes] = useState<Set<string>>(() => new Set());
+  const [splat, setSplat] = useState<{ at: number; by: string } | null>(null);
 
   const chRef = useRef<RealtimeChannel | null>(null);
   const meRef = useRef(me);
@@ -540,7 +595,9 @@ export default function Room3D() {
     ch.on("broadcast", { event: "gift" }, ({ payload }) => {
       const g = payload as GiftMsg;
       addFlight(g);
-      if (meRef.current && g.to === meRef.current.id) setTimeout(() => setInbox((prev) => [...prev, g]), 1800);
+      if (!meRef.current || g.to !== meRef.current.id) return;
+      if (g.kind === "snow") setTimeout(() => setSplat({ at: Date.now(), by: g.fromName ?? "Someone" }), 900);
+      else setTimeout(() => setInbox((prev) => [...prev, g]), 1800);
     });
     ch.subscribe((s) => {
       if (s === "SUBSCRIBED" && meRef.current) {
@@ -609,6 +666,40 @@ export default function Room3D() {
     if (error) setToast("Couldn't save the gift record");
   };
 
+  const throwSnow = () => {
+    const m = meRef.current;
+    if (!m || !target || !target.seat || !seat) return;
+    const now = Date.now();
+    if (now - lastSent.current < 1000) return;
+    lastSent.current = now;
+    const g: GiftMsg = {
+      id: crypto.randomUUID(),
+      kind: "snow",
+      from: "",
+      fromName: secret ? null : m.name,
+      to: target.id,
+      toName: target.name,
+      e: "❄️",
+      name: "Snowball",
+      msg: "",
+      sx: seat.x,
+      sy: 1.4,
+      sz: seat.z,
+      tx: target.seat.x,
+      tz: target.seat.z,
+    };
+    chRef.current?.send({ type: "broadcast", event: "gift", payload: g });
+    addFlight(g);
+    setToast(`Snowball flying at ${target.name}!`);
+    setTarget(null);
+  };
+
+  useEffect(() => {
+    if (!splat) return;
+    const t = setTimeout(() => setSplat(null), 2600);
+    return () => clearTimeout(t);
+  }, [splat]);
+
   const counts = useMemo(() => {
     const c = new Map<string, { name: string; n: number }>();
     for (const r of rows) {
@@ -660,9 +751,8 @@ export default function Room3D() {
             />
           ))}
           {me && seat && phase !== "seated" && <Avatar p={{ ...me, seat }} id={me.id} emote={emotes.has(me.id)} count={myCount} isMe />}
-          {flights.map((g) => (
-            <Reindeer key={g.id} g={g} />
-          ))}
+          {flights.map((g) => (g.kind === "snow" ? <Snowball key={g.id} g={g} /> : <Reindeer key={g.id} g={g} />))}
+          <Snowfall boost={flights.length} />
           <CameraRig phase={phase} seat={seat} gyro={gyro} drag={drag} />
         </Canvas>
       </div>
@@ -671,7 +761,7 @@ export default function Room3D() {
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 bg-gradient-to-b from-black/60 to-transparent px-3 pb-6 pt-3">
         <div>
           <div className="text-xl font-black leading-none">Room Santa 🎅</div>
-          <div className="mt-1 text-xs text-white/80">Look around the room. Tap someone. Rudolph delivers.</div>
+          <div className="mt-1 text-xs text-white/80">Look around. Tap someone. Gift or snowball.</div>
         </div>
         <div className="text-right text-[11px] leading-tight text-white/90">
           <div>
@@ -697,7 +787,7 @@ export default function Room3D() {
       {phase === "seated" && !target && !current && !opened && (
         <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-2 px-3">
           <div className="pointer-events-none rounded-full bg-black/55 px-3 py-1.5 text-[11px] text-white/85">
-            {gyro && orient.has ? "Move your phone to look around · tap a Santa to send a gift" : "Drag to look around · tap a Santa to send a gift"}
+            {gyro && orient.has ? "Move your phone to look around · tap someone to gift or snowball" : "Drag to look around · tap someone to gift or snowball"}
           </div>
           <button
             onClick={() => setPhase("pick")}
@@ -705,6 +795,34 @@ export default function Room3D() {
           >
             Move seat
           </button>
+        </div>
+      )}
+
+      {splat && (
+        <div className="pointer-events-none absolute inset-0 z-[45] animate-[fadeout_2.6s_ease-in_forwards]">
+          {[
+            [18, 30, 150],
+            [62, 22, 120],
+            [40, 55, 190],
+            [75, 62, 110],
+            [25, 72, 90],
+          ].map(([x, y, r], i) => (
+            <div
+              key={i}
+              className="absolute rounded-full"
+              style={{
+                left: `${x}%`,
+                top: `${y}%`,
+                width: r,
+                height: r * 0.85,
+                transform: "translate(-50%, -50%)",
+                background: "radial-gradient(circle at 40% 35%, #ffffff 0%, #f4f9ff 55%, rgba(230,242,255,0.6) 75%, transparent 78%)",
+              }}
+            />
+          ))}
+          <div className="absolute inset-x-0 top-1/3 text-center text-2xl font-black text-[#0e1626] drop-shadow-[0_0_8px_white]">
+            {splat.by} hit you with a snowball! ❄️
+          </div>
         </div>
       )}
 
@@ -720,7 +838,7 @@ export default function Room3D() {
           <div className="w-full max-w-sm rounded-2xl bg-[#17203a]/95 p-4 shadow-2xl">
             <div className="text-2xl font-black">Room Santa 🎅</div>
             <p className="mt-1 text-sm text-white/85">
-              This is Builder Day Seoul in 3D. Sit where you really are, hold up your phone, and send gifts by reindeer to anyone in the room.
+              This is Builder Day Seoul in 3D, and it is snowing. Sit where you really are, hold up your phone, then throw snowballs or send gifts by reindeer to anyone in the room.
             </p>
             <input
               value={nameInput}
@@ -748,7 +866,14 @@ export default function Room3D() {
           <div className="w-full max-w-sm rounded-2xl bg-white p-4 text-black shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="text-sm text-black/60">Pick a gift for Rudolph to deliver</div>
             <div className="text-lg font-black">To {target.name}</div>
-            <div className="mt-3 grid grid-cols-3 gap-2">
+            <button
+              onClick={throwSnow}
+              className="mt-3 w-full rounded-xl bg-[#dff0ff] py-3 text-lg font-black text-[#0e1626] active:bg-[#c5e4ff]"
+            >
+              ❄️ Throw a snowball
+            </button>
+            <div className="mt-2 text-xs font-bold text-black/50">or a gift, delivered by Rudolph</div>
+            <div className="mt-1 grid grid-cols-3 gap-2">
               {GIFTS.map((g) => (
                 <button key={g.name} onClick={() => give(g)} className="rounded-xl bg-black/5 p-2 text-center active:bg-black/15">
                   <div className="text-2xl">{g.e}</div>
