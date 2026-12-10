@@ -9,9 +9,9 @@ import { supabase } from "@/lib/supabase";
 const W = 60;
 const H = 100;
 const ROOM_H = 84;
-const NEAR = 16; // map units counted as "near you"
+const SKY = { x: W / 2, y: -6 }; // where a secret Santa's reindeer comes from
 
-type Zone = { x: number; y: number; w: number; h: number; label: string; fill: string; text?: string };
+type Zone = { x: number; y: number; w: number; h: number; label: string; fill: string };
 const ZONES: Zone[] = [
   { x: 14, y: 1, w: 32, h: 1.6, label: "", fill: "#3ecf8e" }, // big screen
   { x: 10, y: 3.5, w: 40, h: 9, label: "무대", fill: "#2a2f3a" },
@@ -29,46 +29,85 @@ const ZONES: Zone[] = [
   { x: 24, y: 80, w: 12, h: 4, label: "입구", fill: "#23262d" },
 ];
 
-const DROPS = [
-  { e: "🔥", t: "배포 성공 기원" },
-  { e: "🍕", t: "피자 아직 남았어요?" },
-  { e: "👀", t: "뭐 만들고 있어요?" },
-  { e: "🫡", t: "커밋 했어요?" },
-  { e: "💚", t: "Supabase 최고" },
-  { e: "🏆", t: "결승에서 만나요" },
+const GIFTS = [
+  { e: "🎁", name: "깜짝 선물", msg: "메리 크리스마스!" },
+  { e: "☕", name: "따뜻한 커피", msg: "커피 한 잔 하고 힘내요" },
+  { e: "🍪", name: "진저 쿠키", msg: "당 충전하고 가요" },
+  { e: "🧦", name: "산타 양말", msg: "발은 따뜻하게, 코드는 뜨겁게" },
+  { e: "⭐", name: "오늘의 MVP", msg: "오늘 이 방의 MVP는 당신" },
+  { e: "🔥", name: "배포 부적", msg: "배포 한 번에 성공하길" },
 ];
 
 // ---------- types ----------
 type Seat = { x: number; y: number } | null;
 type Person = { id: string; name: string; color: string; seat: Seat };
-type DropMsg = { id: string; from: string; fromName: string; to: string; e: string; t: string; x1: number; y1: number; x2: number; y2: number };
-type Flight = DropMsg & { born: number };
+type GiftMsg = {
+  id: string;
+  from: string; // sender id, used only for "답례하기"
+  fromName: string | null; // null = secret Santa
+  to: string;
+  toName: string;
+  e: string;
+  name: string;
+  msg: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+};
+type GiftRow = { to_id: string; to_name: string };
 
 function colorFor(id: string) {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return `hsl(${h % 360}, 80%, 60%)`;
+  return `hsl(${h % 360}, 75%, 62%)`;
 }
 const pct = (v: number, total: number) => `${(v / total) * 100}%`;
-const dist = (a: Seat, b: Seat) => (a && b ? Math.hypot(a.x - b.x, a.y - b.y) : Infinity);
 
-function FlightDot({ f }: { f: Flight }) {
+function Reindeer({ g }: { g: GiftMsg }) {
   const [go, setGo] = useState(false);
   useEffect(() => {
     const r = requestAnimationFrame(() => requestAnimationFrame(() => setGo(true)));
     return () => cancelAnimationFrame(r);
   }, []);
+  const flip = g.x2 < g.x1 ? -1 : 1;
   return (
     <div
-      className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 text-2xl drop-shadow-[0_0_8px_rgba(255,255,255,0.8)]"
+      className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-2xl drop-shadow-[0_0_10px_rgba(255,255,255,0.9)]"
       style={{
-        left: pct(go ? f.x2 : f.x1, W),
-        top: pct(go ? f.y2 : f.y1, H),
-        transition: "left 900ms cubic-bezier(.3,.7,.4,1), top 900ms cubic-bezier(.3,.7,.4,1), transform 900ms",
-        transform: `translate(-50%, -50%) scale(${go ? 1.4 : 0.6})`,
+        left: pct(go ? g.x2 : g.x1, W),
+        top: pct(go ? g.y2 : g.y1, H),
+        transition: "left 1400ms cubic-bezier(.35,.6,.35,1), top 1400ms cubic-bezier(.35,.6,.35,1)",
       }}
     >
-      {f.e}
+      <span className="inline-block" style={{ transform: `scaleX(${-flip})` }}>
+        🦌
+      </span>
+      <span className="text-lg">{g.e}</span>
+    </div>
+  );
+}
+
+function Snow() {
+  const flakes = useMemo(
+    () =>
+      Array.from({ length: 28 }, (_, i) => ({
+        left: (i * 37) % 100,
+        delay: (i * 0.7) % 9,
+        dur: 7 + ((i * 13) % 7),
+        size: 6 + ((i * 5) % 7),
+      })),
+    [],
+  );
+  return (
+    <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+      {flakes.map((f, i) => (
+        <span
+          key={i}
+          className="snowflake absolute -top-4 rounded-full bg-white/80"
+          style={{ left: `${f.left}%`, width: f.size, height: f.size, animationDelay: `${f.delay}s`, animationDuration: `${f.dur}s` }}
+        />
+      ))}
     </div>
   );
 }
@@ -80,10 +119,11 @@ export default function RoomDrop() {
   const [people, setPeople] = useState<Person[]>([]);
   const [target, setTarget] = useState<Person | null>(null);
   const [custom, setCustom] = useState("");
-  const [inbox, setInbox] = useState<DropMsg[]>([]);
-  const [opened, setOpened] = useState<DropMsg | null>(null);
-  const [flights, setFlights] = useState<Flight[]>([]);
-  const [dropCount, setDropCount] = useState(0);
+  const [secret, setSecret] = useState(true);
+  const [inbox, setInbox] = useState<GiftMsg[]>([]);
+  const [opened, setOpened] = useState<GiftMsg | null>(null);
+  const [flights, setFlights] = useState<GiftMsg[]>([]);
+  const [rows, setRows] = useState<GiftRow[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [status, setStatus] = useState("연결 중…");
 
@@ -106,23 +146,42 @@ export default function RoomDrop() {
   const join = (online: boolean) => {
     const id = localStorage.getItem("rd-id") ?? crypto.randomUUID();
     localStorage.setItem("rd-id", id);
-    const name = nameInput.trim().slice(0, 10) || `빌더${Math.floor(Math.random() * 900 + 100)}`;
+    const name = nameInput.trim().slice(0, 10) || `산타${Math.floor(Math.random() * 900 + 100)}`;
     localStorage.setItem("rd-name", name);
     setMe({ id, name, color: colorFor(id) });
     if (online) setSeat({ x: 4 + Math.random() * (W - 8), y: ROOM_H + 5 + Math.random() * 8 });
   };
 
-  const addFlight = useCallback((d: DropMsg) => {
-    const f = { ...d, born: Date.now() };
-    setFlights((prev) => [...prev, f]);
-    setDropCount((n) => n + 1);
-    setTimeout(() => setFlights((prev) => prev.filter((x) => x.id !== f.id)), 1300);
+  const addFlight = useCallback((g: GiftMsg) => {
+    setFlights((prev) => [...prev, g]);
+    setTimeout(() => setFlights((prev) => prev.filter((x) => x.id !== g.id)), 1700);
   }, []);
 
-  // one realtime channel: presence = who sits where, broadcast = drops
+  // gift counts: Database (load) + Realtime (new rows)
+  useEffect(() => {
+    supabase
+      .from("gifts")
+      .select("to_id,to_name")
+      .limit(5000)
+      .then(({ data }) => {
+        if (data) setRows(data as GiftRow[]);
+      });
+    const ch = supabase
+      .channel("gift-rows")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "gifts" }, (payload) => {
+        const r = payload.new as GiftRow;
+        setRows((prev) => [...prev, { to_id: r.to_id, to_name: r.to_name }]);
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, []);
+
+  // live room: presence = who is online and where they sit, broadcast = reindeer deliveries
   useEffect(() => {
     if (!me) return;
-    const ch = supabase.channel("room-drop", { config: { presence: { key: me.id }, broadcast: { self: false } } });
+    const ch = supabase.channel("room-santa", { config: { presence: { key: me.id }, broadcast: { self: false } } });
     ch.on("presence", { event: "sync" }, () => {
       const state = ch.presenceState() as unknown as Record<string, Array<{ name: string; color: string; x: number | null; y: number | null }>>;
       const list: Person[] = [];
@@ -133,10 +192,10 @@ export default function RoomDrop() {
       }
       setPeople(list);
     });
-    ch.on("broadcast", { event: "drop" }, ({ payload }) => {
-      const d = payload as DropMsg;
-      addFlight(d);
-      if (d.to === me.id) setInbox((prev) => [...prev, d]);
+    ch.on("broadcast", { event: "gift" }, ({ payload }) => {
+      const g = payload as GiftMsg;
+      addFlight(g);
+      if (g.to === me.id) setTimeout(() => setInbox((prev) => [...prev, g]), 1400);
     });
     ch.subscribe((s) => {
       if (s === "SUBSCRIBED") {
@@ -178,65 +237,92 @@ export default function RoomDrop() {
     setSeat({ x: Math.max(1.5, Math.min(W - 1.5, x)), y: Math.max(1.5, Math.min(ROOM_H - 1.5, y)) });
   };
 
-  const send = (e: string, t: string) => {
+  const give = async (gift: (typeof GIFTS)[number]) => {
     const m = meRef.current;
     if (!m || !target || !target.seat || !seat) return;
     const now = Date.now();
     if (now - lastSent.current < 2000) {
-      setToast("2초에 한 번만 보낼 수 있어요");
+      setToast("루돌프가 쉬는 중이에요. 2초만요!");
       return;
     }
     lastSent.current = now;
-    const d: DropMsg = {
+    const msg = (custom.trim() || gift.msg).slice(0, 40);
+    const from = secret ? SKY : seat;
+    const g: GiftMsg = {
       id: crypto.randomUUID(),
-      from: m.id,
-      fromName: m.name,
+      from: secret ? "" : m.id,
+      fromName: secret ? null : m.name,
       to: target.id,
-      e,
-      t: t.slice(0, 40),
-      x1: seat.x,
-      y1: seat.y,
+      toName: target.name,
+      e: gift.e,
+      name: gift.name,
+      msg,
+      x1: from.x,
+      y1: from.y,
       x2: target.seat.x,
       y2: target.seat.y,
     };
-    chRef.current?.send({ type: "broadcast", event: "drop", payload: d });
-    addFlight(d);
-    setToast(`${target.name} 님에게 보냈어요`);
+    chRef.current?.send({ type: "broadcast", event: "gift", payload: g });
+    addFlight(g);
+    setToast(`루돌프가 ${target.name} 님에게 출발!`);
     setTarget(null);
     setCustom("");
+    const { error } = await supabase
+      .from("gifts")
+      .insert({ to_id: g.to, to_name: g.toName.slice(0, 10), from_name: g.fromName, gift: g.e, message: g.msg });
+    if (error) setToast("선물 기록을 남기지 못했어요");
   };
 
+  const counts = useMemo(() => {
+    const c = new Map<string, { name: string; n: number }>();
+    for (const r of rows) {
+      const e = c.get(r.to_id) ?? { name: r.to_name, n: 0 };
+      e.n += 1;
+      e.name = r.to_name;
+      c.set(r.to_id, e);
+    }
+    return c;
+  }, [rows]);
+  const top = useMemo(() => [...counts.values()].sort((a, b) => b.n - a.n).slice(0, 3), [counts]);
+
   const seated = people.filter((p) => p.seat);
-  const nearIds = useMemo(() => new Set(seated.filter((p) => dist(p.seat, seat) < NEAR).map((p) => p.id)), [seated, seat]);
-  const total = seated.length + (seat ? 1 : 0);
+  const online = seated.length + (seat ? 1 : 0);
   const current = inbox[0];
+  const myCount = me ? counts.get(me.id)?.n ?? 0 : 0;
 
   return (
-    <div className="fixed inset-0 flex select-none flex-col bg-[#14161a] text-white">
+    <div className="fixed inset-0 flex select-none flex-col bg-[#0e1626] text-white">
+      <Snow />
       {/* header */}
-      <div className="flex items-end justify-between gap-2 px-3 pb-2 pt-3">
+      <div className="relative z-20 flex items-end justify-between gap-2 px-3 pb-2 pt-3">
         <div>
-          <div className="text-xl font-black leading-none">룸드롭</div>
-          <div className="mt-1 text-xs text-white/70">이 방 아무에게나 짤 날리기 · 아이폰·안드로이드 모두</div>
+          <div className="text-xl font-black leading-none">이 방의 산타 🎅</div>
+          <div className="mt-1 text-xs text-white/75">지금 접속한 사람에게 루돌프로 선물 보내기</div>
         </div>
-        <div className="text-right text-[11px] leading-tight text-white/80">
+        <div className="text-right text-[11px] leading-tight text-white/85">
           <div>
-            <span className="text-[#3ecf8e]">●</span> {total}명 앉음
+            <span className="text-[#3ecf8e]">●</span> {online}명 접속
           </div>
-          <div>드롭 {dropCount}번 오감</div>
+          <div>🎁 {rows.length}개 배달</div>
         </div>
       </div>
 
+      {top.length > 0 && (
+        <div className="relative z-20 mx-3 mb-1 truncate rounded-lg bg-white/10 px-2 py-1 text-[11px]">
+          선물 부자 {top.map((t, i) => `${i + 1}. ${t.name} 🎁${t.n}`).join("  ")}
+        </div>
+      )}
+
       {/* map */}
-      <div className="flex flex-1 items-start justify-center overflow-hidden px-2">
+      <div className="relative z-20 flex flex-1 items-start justify-center overflow-hidden px-2">
         <div
           ref={mapRef}
           onPointerDown={onMapTap}
-          className="relative rounded-xl bg-[#9b968f]"
-          style={{ width: "min(calc(100vw - 16px), calc((100dvh - 8.5rem) * 0.6))", aspectRatio: `${W} / ${H}`, touchAction: "manipulation" }}
+          className="relative rounded-xl bg-[#a39d94]"
+          style={{ width: "min(calc(100vw - 16px), calc((100dvh - 10rem) * 0.6))", aspectRatio: `${W} / ${H}`, touchAction: "manipulation" }}
         >
           <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full" preserveAspectRatio="none">
-            <rect x={0} y={ROOM_H} width={W} height={H - ROOM_H} fill="#1f2229" />
+            <rect x={0} y={ROOM_H} width={W} height={H - ROOM_H} fill="#1b2335" />
             <text x={W / 2} y={ROOM_H + 3.2} fontSize={2.2} fill="#8b93a3" textAnchor="middle">
               온라인석 · 현장 밖에서 들어온 사람
             </text>
@@ -250,38 +336,48 @@ export default function RoomDrop() {
                 )}
               </g>
             ))}
-            {seat && <circle cx={seat.x} cy={seat.y} r={NEAR} fill="#3ecf8e" opacity={0.08} />}
           </svg>
 
-          {seated.map((p) => (
-            <button
-              key={p.id}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => (seat ? setTarget(p) : setToast("먼저 내 자리를 눌러 주세요"))}
-              className="absolute z-20 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
-              style={{ left: pct(p.seat!.x, W), top: pct(p.seat!.y, H), opacity: !seat || nearIds.has(p.id) ? 1 : 0.6 }}
-            >
-              <span className="block h-7 w-7 rounded-full border-2 border-black/40 shadow" style={{ background: p.color }} />
-              <span className="mt-0.5 max-w-[72px] truncate rounded bg-black/60 px-1 text-[10px] font-bold">{p.name}</span>
-            </button>
-          ))}
+          {seated.map((p) => {
+            const n = counts.get(p.id)?.n ?? 0;
+            return (
+              <button
+                key={p.id}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => (seat ? setTarget(p) : setToast("먼저 내 자리를 눌러 주세요"))}
+                className="absolute z-20 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+                style={{ left: pct(p.seat!.x, W), top: pct(p.seat!.y, H) }}
+              >
+                <span className="relative block h-7 w-7 rounded-full border-2 border-black/40 shadow" style={{ background: p.color }}>
+                  {n > 0 && (
+                    <span className="absolute -right-2 -top-2 rounded-full bg-[#e63946] px-1 text-[9px] font-black leading-4">🎁{n}</span>
+                  )}
+                </span>
+                <span className="mt-0.5 max-w-[72px] truncate rounded bg-black/60 px-1 text-[10px] font-bold">{p.name}</span>
+              </button>
+            );
+          })}
 
           {me && seat && (
             <div
               className="pointer-events-none absolute z-20 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
               style={{ left: pct(seat.x, W), top: pct(seat.y, H) }}
             >
-              <span className="block h-8 w-8 rounded-full border-[3px] border-white shadow-lg" style={{ background: me.color }} />
+              <span className="relative block h-8 w-8 rounded-full border-[3px] border-white shadow-lg" style={{ background: me.color }}>
+                {myCount > 0 && (
+                  <span className="absolute -right-2 -top-2 rounded-full bg-[#e63946] px-1 text-[9px] font-black leading-4">🎁{myCount}</span>
+                )}
+              </span>
               <span className="mt-0.5 rounded bg-white px-1 text-[10px] font-black text-black">나 · {me.name}</span>
             </div>
           )}
 
-          {flights.map((f) => (
-            <FlightDot key={f.id} f={f} />
+          {flights.map((g) => (
+            <Reindeer key={g.id} g={g} />
           ))}
 
           {me && !seat && (
-            <div className="pointer-events-none absolute inset-x-2 top-1/3 rounded-xl bg-black/75 p-3 text-center text-sm font-bold">
+            <div className="pointer-events-none absolute inset-x-2 top-1/3 z-30 rounded-xl bg-black/75 p-3 text-center text-sm font-bold">
               지금 앉아 있는 자리를 지도에서 눌러 주세요
               <div className="mt-1 text-xs font-normal text-white/70">현장 밖이라면 맨 아래 온라인석을 누르세요</div>
             </div>
@@ -289,23 +385,23 @@ export default function RoomDrop() {
         </div>
       </div>
 
-      <div className="px-3 pb-3 pt-2 text-center text-[11px] text-white/60">
-        {status || (seat ? "사람을 누르면 드롭 · 다른 자리를 누르면 자리 옮기기" : "")}
+      <div className="relative z-20 px-3 pb-3 pt-2 text-center text-[11px] text-white/65">
+        {status || (seat ? "사람을 누르면 선물 보내기 · 다른 자리를 누르면 자리 옮기기" : "")}
       </div>
 
       {toast && (
-        <div className="pointer-events-none absolute left-1/2 top-16 z-50 -translate-x-1/2 rounded-full bg-white px-4 py-2 text-sm font-bold text-black shadow-lg">
+        <div className="pointer-events-none absolute left-1/2 top-16 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-white px-4 py-2 text-sm font-bold text-black shadow-lg">
           {toast}
         </div>
       )}
 
       {/* join */}
       {!me && (
-        <div className="absolute inset-0 z-40 flex items-end justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-[#1d2027] p-4 shadow-2xl">
-            <div className="text-2xl font-black">룸드롭</div>
+        <div className="absolute inset-0 z-40 flex items-end justify-center bg-black/35 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[#17203a] p-4 shadow-2xl">
+            <div className="text-2xl font-black">이 방의 산타 🎅</div>
             <p className="mt-1 text-sm text-white/80">
-              Builder Day 서울, AB180 20층 지도예요. 내 자리를 찍고, 이 방 아무에게나 짤을 드롭하세요.
+              Builder Day 서울, AB180 20층 지도예요. 내 자리를 찍고, 지금 접속해 있는 사람에게 루돌프로 선물을 보내세요.
             </p>
             <input
               value={nameInput}
@@ -316,7 +412,7 @@ export default function RoomDrop() {
               className="mt-3 w-full rounded-lg bg-white px-3 py-2 text-base text-black outline-none"
             />
             <div className="mt-2 flex gap-2">
-              <button onClick={() => join(false)} className="flex-1 rounded-lg bg-[#3ecf8e] py-2 font-black text-black">
+              <button onClick={() => join(false)} className="flex-1 rounded-lg bg-[#e63946] py-2 font-black">
                 현장에 있어요
               </button>
               <button onClick={() => join(true)} className="flex-1 rounded-lg bg-white/15 py-2 font-bold">
@@ -327,83 +423,81 @@ export default function RoomDrop() {
         </div>
       )}
 
-      {/* send sheet */}
+      {/* give sheet */}
       {target && (
         <div className="absolute inset-0 z-40 flex items-end justify-center bg-black/40 p-4" onClick={() => setTarget(null)}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-4 text-black shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="text-sm text-black/60">드롭 보내기</div>
+            <div className="text-sm text-black/60">루돌프에게 맡길 선물</div>
             <div className="text-lg font-black">{target.name} 님에게</div>
             <div className="mt-3 grid grid-cols-3 gap-2">
-              {DROPS.map((d) => (
-                <button key={d.t} onClick={() => send(d.e, d.t)} className="rounded-xl bg-black/5 p-2 text-center active:bg-black/15">
-                  <div className="text-2xl">{d.e}</div>
-                  <div className="text-[11px] font-semibold leading-tight">{d.t}</div>
+              {GIFTS.map((g) => (
+                <button key={g.name} onClick={() => give(g)} className="rounded-xl bg-black/5 p-2 text-center active:bg-black/15">
+                  <div className="text-2xl">{g.e}</div>
+                  <div className="text-[11px] font-semibold leading-tight">{g.name}</div>
                 </button>
               ))}
             </div>
-            <div className="mt-3 flex gap-2">
-              <input
-                value={custom}
-                onChange={(e) => setCustom(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && custom.trim() && send("💬", custom.trim())}
-                maxLength={40}
-                placeholder="직접 한 줄 쓰기"
-                className="min-w-0 flex-1 rounded-lg border border-black/20 px-3 py-2 text-base outline-none"
-              />
-              <button
-                onClick={() => custom.trim() && send("💬", custom.trim())}
-                disabled={!custom.trim()}
-                className="rounded-lg bg-black px-3 py-2 font-bold text-white disabled:opacity-30"
-              >
-                보내기
-              </button>
-            </div>
+            <input
+              value={custom}
+              onChange={(e) => setCustom(e.target.value)}
+              maxLength={40}
+              placeholder="카드에 한 줄 (비우면 기본 문구)"
+              className="mt-3 w-full rounded-lg border border-black/20 px-3 py-2 text-base outline-none"
+            />
+            <label className="mt-2 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} className="h-4 w-4" />
+              몰래 산타로 보내기 (내 이름 숨김)
+            </label>
           </div>
         </div>
       )}
 
       {/* incoming */}
       {current && !opened && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/55 p-6">
           <div className="w-full max-w-xs rounded-3xl bg-white p-5 text-center text-black shadow-2xl">
-            <div className="text-4xl">📲</div>
-            <div className="mt-2 text-lg font-black">{current.fromName} 님이 드롭을 보냈어요</div>
-            <div className="mt-4 flex gap-2">
-              <button onClick={() => setInbox((q) => q.slice(1))} className="flex-1 rounded-xl bg-black/10 py-2 font-bold">
-                거절
-              </button>
-              <button
-                onClick={() => {
-                  setOpened(current);
-                  setInbox((q) => q.slice(1));
-                }}
-                className="flex-1 rounded-xl bg-[#3ecf8e] py-2 font-black"
-              >
-                받기
-              </button>
+            <div className="gift-shake text-5xl">🎁</div>
+            <div className="mt-2 text-lg font-black">
+              {current.fromName ? `${current.fromName} 산타가` : "누군가 몰래"} 선물을 놓고 갔어요
             </div>
+            <button
+              onClick={() => {
+                setOpened(current);
+                setInbox((q) => q.slice(1));
+              }}
+              className="mt-4 w-full rounded-xl bg-[#e63946] py-2 font-black text-white"
+            >
+              열어 보기
+            </button>
           </div>
         </div>
       )}
 
       {opened && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={() => setOpened(null)}>
-          <div className="w-full max-w-xs rounded-3xl bg-white p-6 text-center text-black shadow-2xl">
+          <div className="w-full max-w-xs rounded-3xl bg-white p-6 text-center text-black shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="text-6xl">{opened.e}</div>
-            <div className="mt-3 text-xl font-black">{opened.t}</div>
-            <div className="mt-1 text-sm text-black/60">from {opened.fromName}</div>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                const p = seated.find((x) => x.id === opened.from);
-                setOpened(null);
-                if (p) setTarget(p);
-                else setToast("보낸 사람이 자리를 떠났어요");
-              }}
-              className="mt-4 w-full rounded-xl bg-black py-2 font-bold text-white"
-            >
-              답장 드롭
-            </button>
+            <div className="mt-2 text-sm font-bold text-[#e63946]">{opened.name}</div>
+            <div className="mt-1 text-xl font-black">“{opened.msg}”</div>
+            <div className="mt-1 text-sm text-black/60">from {opened.fromName ?? "몰래 산타"}</div>
+            <div className="mt-4 flex gap-2">
+              <button onClick={() => setOpened(null)} className="flex-1 rounded-xl bg-black/10 py-2 font-bold">
+                닫기
+              </button>
+              {opened.from && (
+              <button
+                onClick={() => {
+                  const p = seated.find((x) => x.id === opened.from);
+                  setOpened(null);
+                  if (p) setTarget(p);
+                  else setToast("산타가 이미 떠났어요");
+                }}
+                className="flex-1 rounded-xl bg-black py-2 font-bold text-white"
+              >
+                답례하기
+              </button>
+              )}
+            </div>
           </div>
         </div>
       )}

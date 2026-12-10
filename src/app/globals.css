@@ -7,3 +7,19 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
   overscroll-behavior: none;
 }
+
+@keyframes snow-fall {
+  0% { transform: translate3d(0, -10px, 0); opacity: 0; }
+  10% { opacity: 0.9; }
+  100% { transform: translate3d(30px, 105vh, 0); opacity: 0.2; }
+}
+.snowflake { animation-name: snow-fall; animation-timing-function: linear; animation-iteration-count: infinite; }
+
+@keyframes gift-shake {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(-12deg) scale(1.08); }
+  40% { transform: rotate(10deg) scale(1.08); }
+  60% { transform: rotate(-6deg) scale(1.04); }
+  80% { transform: rotate(4deg) scale(1.02); }
+}
+.gift-shake { display: inline-block; animation: gift-shake 1s ease-in-out infinite; }
